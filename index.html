@@ -100,5 +100,56 @@ document.querySelector(".head-phone").textContent=STORE.phone;
 $("storePhone").textContent=STORE.phone;$("storeAddress").textContent=STORE.address;
 document.querySelectorAll(".map").forEach(a=>a.href=STORE.mapUrl);
 calculate();updateMessage();
+
+// Public campaign data, maintained by the separate authenticated admin service.
+// No credentials or private values are included here. Fall back to the built-in
+// copy if the public data service is temporarily unavailable.
+(async()=>{
+  const dataUrl='https://raw.githubusercontent.com/jangsunhoon-stack/yongjeon-himart/main/site-data.json';
+  try {
+    const response=await fetch(dataUrl+'?v='+Math.floor(Date.now()/60000),{cache:'no-store'});
+    if(!response.ok)return;
+    const d=await response.json();
+    const set=(sel,val)=>{const el=document.querySelector(sel);if(el&&typeof val==='string'&&val.trim())el.textContent=val};
+    set('.hero-content .eyebrow',d.heroLabel);
+    const h=document.querySelector('.hero h1');
+    if(h&&typeof d.heroLine1==='string'&&typeof d.heroLine2==='string'&&d.heroLine1.trim()&&d.heroLine2.trim()){
+      const strong=document.createElement('strong');strong.textContent=d.heroLine2;
+      h.replaceChildren(document.createTextNode(d.heroLine1),document.createElement('br'),strong);
+    }
+    set('.hero-content > p',d.heroDesc);
+    if(typeof d.eventNotice==='string'&&d.eventNotice.trim()){
+      const n=document.createElement('p');n.className='notice';n.textContent=d.eventNotice;
+      document.querySelector('.hero-content').append(n);
+    }
+    for(const key of ['move','zero','display','package']){
+      set('#'+key+' .section-title h2',d[key+'Title']);
+      set('#'+key+' .section-title p',d[key+'Desc']);
+    }
+    set('#zero .zero p',d.zeroConditions);
+    for(const [section,count] of [['display',3],['package',2]]){
+      const cards=document.querySelectorAll('#'+section+' .grid .card');
+      for(let i=0;i<Math.min(count,cards.length);i++){
+        const k=section+(i+1),card=cards[i];
+        const h=card.querySelector('h3'),desc=card.querySelector('p');
+        if(h&&typeof d[k+'Title']==='string'&&d[k+'Title'].trim())h.textContent=d[k+'Title'];
+        if(desc&&typeof d[k+'Desc']==='string'&&d[k+'Desc'].trim())desc.textContent=d[k+'Desc'];
+        if(typeof d[k+'Price']==='string'&&d[k+'Price'].trim()){
+          const price=document.createElement('p');price.className='tag';price.style.fontSize='18px';price.textContent=d[k+'Price'];
+          card.insertBefore(price,card.querySelector('button'));
+        }
+      }
+    }
+    if(typeof d.storePhone==='string'&&/^\+?[\d\s()-]{7,20}$/.test(d.storePhone))STORE.phone=d.storePhone;
+    if(typeof d.storeAddress==='string'&&d.storeAddress.trim())STORE.address=d.storeAddress;
+    const validUrl=x=>{try{return typeof x==='string'&&new URL(x).protocol==='https:'}catch{return false}};
+    if(validUrl(d.mapUrl))STORE.mapUrl=d.mapUrl;
+    if(d.kakaoUrl===''||validUrl(d.kakaoUrl))STORE.kakaoUrl=d.kakaoUrl;
+    document.querySelectorAll('.phone').forEach(a=>a.href='tel:'+STORE.phone.replace(/[^0-9+]/g,''));
+    document.querySelector('.head-phone').textContent=STORE.phone;
+    $('storePhone').textContent=STORE.phone;$('storeAddress').textContent=STORE.address;
+    document.querySelectorAll('.map').forEach(a=>a.href=STORE.mapUrl);
+  }catch(e){console.warn('Campaign data unavailable; using default content.')}
+})();
 </script>
 </body></html>
