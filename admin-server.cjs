@@ -2,7 +2,8 @@
 const http=require("node:http"), crypto=require("node:crypto"), fs=require("node:fs"), path=require("node:path");
 const defaults=JSON.parse(fs.readFileSync(path.join(__dirname,"site-data.json"),"utf8"));
 const token=process.env.GITHUB_TOKEN, adminId=process.env.ADMIN_ID, password=process.env.ADMIN_PASSWORD;
-const sessionKey=crypto.randomBytes(32);
+// Stable across Render sleep, restarts and GitHub-triggered deployments.
+const sessionKey=crypto.createHmac("sha256",token||"unconfigured").update("yongjeon-admin-session-v2\0"+(adminId||"")+"\0"+(password||"")).digest();
 const repoUrl="https://api.github.com/repos/jangsunhoon-stack/yongjeon-himart/contents/site-data.json";
 const attempts=new Map();
 const hmac=x=>crypto.createHmac("sha256",sessionKey).update(x).digest("hex");
@@ -53,12 +54,12 @@ const page=`<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="vie
 const el=id=>document.getElementById(id);
 const labels=${JSON.stringify(labels)};
 const groups=${JSON.stringify(groups)};
-let csrf='';
+let csrf='', pendingDraft=null;
 for(const [title,keys] of groups){const section=document.createElement('section');section.className='panel';const heading=document.createElement('h2');heading.textContent=title;section.append(heading);const fields=document.createElement('div');fields.className='fields';for(const key of keys){const label=document.createElement('label');label.textContent=labels[key];const input=document.createElement(/Desc|Conditions|Notice/.test(key)?'textarea':'input');input.name=key;input.id=key;input.maxLength=800;label.append(input);fields.append(label)}section.append(fields);el('fields').append(section)}
-async function request(url,method='GET',data){const r=await fetch(url,{method,headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:data?JSON.stringify(data):undefined,credentials:'same-origin'});const j=await r.json();if(!r.ok)throw Error(j.error||'요청 실패');return j}
-async function load(){try{const j=await request('/api/data');csrf=j.csrf;for(const [k,v] of Object.entries(j.data))if(el(k))el(k).value=v;el('login').hidden=true;el('editor').hidden=false;el('logout').hidden=false;el('feedback').textContent='최신 콘텐츠를 불러왔습니다.'}catch(e){el('editor').hidden=true;el('login').hidden=false;el('logout').hidden=true;el('loginStatus').textContent=e.message}}
+async function request(url,method='GET',data){const r=await fetch(url,{method,headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:data?JSON.stringify(data):undefined,credentials:'same-origin'});const j=await r.json();if(!r.ok){const e=Error(j.error||'요청 실패');e.status=r.status;throw e}return j}
+async function load(){try{const j=await request('/api/data');csrf=j.csrf;for(const [k,v] of Object.entries(j.data))if(el(k))el(k).value=v;el('login').hidden=true;el('editor').hidden=false;el('logout').hidden=false;if(pendingDraft){for(const [k,v] of Object.entries(pendingDraft))if(el(k))el(k).value=v;pendingDraft=null;el('feedback').textContent='입력하신 변경 내용을 복원했습니다. 저장 버튼을 다시 눌러 주세요.'}else el('feedback').textContent='최신 콘텐츠를 불러왔습니다.'}catch(e){el('editor').hidden=true;el('login').hidden=false;el('logout').hidden=true;el('loginStatus').textContent=e.message}}
 el('loginForm').addEventListener('submit',async e=>{e.preventDefault();el('loginStatus').textContent='로그인 중...';try{const data=Object.fromEntries(new FormData(e.target));await request('/api/login','POST',data);e.target.reset();el('loginStatus').textContent='';await load()}catch(err){el('loginStatus').textContent=err.message}});
-el('editForm').addEventListener('submit',async e=>{e.preventDefault();if(!confirm('이 내용을 실제 고객용 랜딩페이지에 적용하시겠습니까?'))return;el('save').disabled=true;el('feedback').textContent='변경 내용 저장 중...';try{const data=Object.fromEntries(new FormData(e.target));await request('/api/data','PUT',data);el('feedback').textContent='저장 완료. 고객 페이지를 새로고침하여 확인해 주세요.'}catch(err){el('feedback').textContent=err.message}finally{el('save').disabled=false}});
+el('editForm').addEventListener('submit',async e=>{e.preventDefault();if(!confirm('이 내용을 실제 고객용 랜딩페이지에 적용하시겠습니까?'))return;el('save').disabled=true;el('feedback').textContent='변경 내용 저장 중...';try{const data=Object.fromEntries(new FormData(e.target));await request('/api/data','PUT',data);el('feedback').textContent='저장 완료. 고객 페이지를 새로고침하여 확인해 주세요.'}catch(err){if(err.status===401||err.status===403){pendingDraft=Object.fromEntries(new FormData(e.target));el('editor').hidden=true;el('login').hidden=false;el('logout').hidden=true;el('loginStatus').textContent='로그인 유효기간이 만료되었습니다. 다시 로그인하면 작성하신 변경 내용이 복원됩니다.';el('loginForm').querySelector('input').focus()}else el('feedback').textContent=err.message}finally{el('save').disabled=false}});
 el('reload').onclick=()=>{if(confirm('저장하지 않은 변경 내용은 사라집니다. 다시 불러오시겠습니까?'))load()};
 el('logout').onclick=async()=>{await request('/api/logout','POST');location.reload()};
 load();
